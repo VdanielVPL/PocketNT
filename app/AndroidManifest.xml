@@ -86,7 +86,7 @@
             android:icon="@drawable/ic_start"
             android:label="@string/apps_title"
             android:launchMode="singleTask"
-            android:taskAffinity="com.pocketnt.app.apps"
+            android:taskAffinity="app.pocketntl.local.apps"
             android:theme="@style/Apps"
             android:windowSoftInputMode="adjustResize|stateHidden" />
         <!-- The same among Android's apps, for who switches it on in the menu: ProgramActivity.listApps. -->

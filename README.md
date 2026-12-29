@@ -1,3 +1,6 @@
+> **This branch is PocketNTL, a changed version of [PocketNT](https://github.com/everettjf/PocketNT) for personal use.** It has changes that are
+> tried here first. It is not made, checked or supported by PocketNT's authors: please report nothing of it to them. The license is the same, GPL-3.0.
+
 <img src="site/static/icon.svg" width="96" height="96" alt="The PocketNT icon: the Android robot with a window in its body">
 
 # PocketNT

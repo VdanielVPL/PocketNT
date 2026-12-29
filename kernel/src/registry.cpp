@@ -223,13 +223,12 @@ struct NameRef {
     }
 };
 
-// Names in the order of their upcased form. Some keys have tens of thousands below them, which every process sorts and
-// searches: no upcased copies are made for it.
+// Names in the order of their folded form. Some keys have tens of thousands below them, which every process sorts and
+// searches: no folded copies are made for it.
 int compare_names(const NameRef& a, const NameRef& b) {
-    auto up = [](char16_t c) { return c >= u'a' && c <= u'z' ? c - 32 : c + 0; };
     const size_t n = std::min(a.size(), b.size());
     for (size_t i = 0; i < n; ++i)
-        if (a[i] != b[i] && up(a[i]) != up(b[i])) return up(a[i]) - up(b[i]);
+        if (a[i] != b[i] && fold(a[i]) != fold(b[i])) return fold(a[i]) - fold(b[i]);
     return a.size() == b.size() ? 0 : a.size() < b.size() ? -1 : 1;
 }
 
@@ -617,6 +616,7 @@ void compact_journal(const std::string& path, const std::u16string& user_sid) {
         if (!whole || p + 4 > in.size() || p + 4 + u64{num(p)} > in.size()) break;
         at = p + 4 + (r.op == kLater ? 0 : num(p));  // those in it are next
         r.size = at - r.at;
+        // For a to z only: what was two names before the table was used stays two.
         r.key = upcase(r.key);
         if (r.key.starts_with(link) && (r.key.size() == link.size() || r.key[link.size()] == u'\\')) r.key = tree + u"_CLASSES" + r.key.substr(link.size());
         if (r.op != kRenameKey && r.op != kCreateKey) r.name = upcase(r.name);
@@ -792,7 +792,7 @@ void set_sz(RegNode& n, const std::u16string& name, const std::u16string& s, u32
 
 void drop_value(RegNode& n, const std::u16string& name) {
     reg_load(n);
-    std::erase_if(n.values, [&](auto& v) { return upcase(v.name) == upcase(name); });
+    std::erase_if(n.values, [&](auto& v) { return same_name(v.name, name); });
 }
 
 void drop_key(RegNode& n, const std::u16string& name) {
@@ -979,7 +979,7 @@ RegistryLock::RegistryLock() : lk_(registry_mutex()) {
 // The local session manager waits for a sign of life from the session's csrss, which is this kernel, so
 // it never says that it has started, though it answers. It may not keep the others: it starts after them.
 static void set_dword(RegNode& n, const char16_t* name, u32 value) {
-    std::erase_if(n.values, [&](auto& v) { return upcase(v.name) == upcase(name); });
+    std::erase_if(n.values, [&](auto& v) { return same_name(v.name, name); });
     auto* p = reinterpret_cast<const u8*>(&value);
     n.values.push_back({name, reg::REG_DWORD, std::vector<u8>(p, p + 4)});
 }
@@ -1220,7 +1220,7 @@ static void load_hive(RegNode& n) {
             if (nk::Name + nl > sl || (s & 1)) continue;  // cells begin at multiples of 8
             n.kids.push_back(s);
         }
-        // Windows keeps them sorted, too, but by its own table of capital letters.
+        // Windows keeps them sorted, too, maybe by an older table of capital letters.
         auto less = [&](u32 a, u32 b) { return compare_names(cell_name_at(h, a), cell_name_at(h, b)) < 0; };
         if (!std::is_sorted(n.kids.begin(), n.kids.end(), less)) std::sort(n.kids.begin(), n.kids.end(), less);
     }
@@ -1513,11 +1513,11 @@ void copy_missing(const std::filesystem::path& from, const std::filesystem::path
     namespace fs = std::filesystem;
     std::error_code ec;
     std::map<std::u16string, fs::path> have;
-    for (fs::directory_iterator i(to, ec), end; !ec && i != end; i.increment(ec)) have[upcase(widen(i->path().filename().string()))] = i->path();
+    for (fs::directory_iterator i(to, ec), end; !ec && i != end; i.increment(ec)) have[fold(widen(i->path().filename().string()))] = i->path();
     ec.clear();
     for (fs::directory_iterator i(from, ec), end; !ec && i != end; i.increment(ec)) {
         const std::string name = i->path().filename().string();
-        const std::u16string up = upcase(widen(name));
+        const std::u16string up = fold(widen(name));
         if (top && up.starts_with(u"NTUSER")) continue;
         std::error_code e;
         const fs::file_status kind = i->symlink_status(e);

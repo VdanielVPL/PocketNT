@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <fstream>
+#include <vector>
 
 #include "log.hpp"
 #include "nt.hpp"
@@ -138,6 +140,32 @@ std::u16string upcase(std::u16string s) {
     for (auto& c : s) {
         if (c >= u'a' && c <= u'z') c = static_cast<char16_t>(c - 32);
     }
+    return s;
+}
+
+// l_intl.nls has 16-bit words: a version, the size of the table for capitals (with this word), and the table. It is looked up by
+// the upper 8, the next 4 and the lower 4 bits, and has the distance to the capital.
+static std::vector<u16> g_capitals;
+
+bool read_case_table(const std::string& file) {
+    std::ifstream f(file, std::ios::binary);
+    u16 head[2] = {};
+    f.read(reinterpret_cast<char*>(head), sizeof head);
+    if (!f || head[1] <= 256) return false;
+    std::vector<u16> t(head[1] - 1);
+    f.read(reinterpret_cast<char*>(t.data()), static_cast<std::streamsize>(t.size() * 2));
+    if (!f) return false;
+    g_capitals = std::move(t);
+    return true;
+}
+
+char16_t fold_beyond_ascii(char16_t c) {
+    auto at = [](size_t i) -> size_t { return i < g_capitals.size() ? g_capitals[i] : 0; };
+    return static_cast<char16_t>(c + at(at(at(c >> 8) + (c >> 4 & 15)) + (c & 15)));
+}
+
+std::u16string fold(std::u16string s) {
+    for (auto& c : s) c = fold(c);
     return s;
 }
 

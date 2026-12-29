@@ -226,6 +226,14 @@ inline T* gp(u64 addr) { return reinterpret_cast<T*>(addr); }
 std::u16string read_ustr(u64 unicode_string_ptr);
 std::string narrow(const std::u16string& s);
 std::u16string widen(const std::string& s);
-std::u16string upcase(std::u16string s);
+std::u16string upcase(std::u16string s);  // a to z only, as Windows compares atoms and window classes
+// Names of files, pipes and in the registry are compared by Windows' own table of capital letters, l_intl.nls.
+bool read_case_table(const std::string& file);
+char16_t fold_beyond_ascii(char16_t c);
+inline char16_t fold(char16_t c) {
+    if (c < 0x80) return c >= u'a' && c <= u'z' ? static_cast<char16_t>(c - 32) : c;
+    return fold_beyond_ascii(c);
+}
+std::u16string fold(std::u16string s);
 
 }  // namespace pn

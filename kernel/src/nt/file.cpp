@@ -723,6 +723,33 @@ NTSYS(NtQueryInformationFile) {
     return s;
 }
 
+// Whether both paths are one entry of one directory, to which a link may lead.
+static bool same_entry(const std::string& a, const std::string& b) {
+    struct stat x, y;
+    auto same = [&] { return x.st_dev == y.st_dev && x.st_ino == y.st_ino; };
+    if (lstat(a.c_str(), &x) != 0 || lstat(b.c_str(), &y) != 0 || !same()) return false;
+    const std::string in_a = a.substr(0, a.rfind('/') + 1), in_b = b.substr(0, b.rfind('/') + 1);
+    return stat(in_a.c_str(), &x) == 0 && stat(in_b.c_str(), &y) == 0 && same();
+}
+
+// Gives a file its own name in another case. In Android's shared storage both are one name, and it takes a third one in between.
+static int respell(const std::string& from, const std::string& to) {
+    struct stat sb;
+    if (from == to || lstat(to.c_str(), &sb) != 0) return rename(from.c_str(), to.c_str());
+    std::string via = to;
+    do via.insert(to.rfind('/') + 1, "~");
+    while (lstat(via.c_str(), &sb) == 0);
+    if (rename(from.c_str(), via.c_str()) != 0) return -1;
+    if (rename(via.c_str(), to.c_str()) == 0) {
+        unlink(via.c_str());  // renaming one name of a file to another does nothing
+        return 0;
+    }
+    const int e = errno;
+    rename(via.c_str(), from.c_str());
+    errno = e;
+    return -1;
+}
+
 // A second name for a file. Android does not let apps have hard links, so there it becomes a copy.
 static NTSTATUS another_name(const std::string& from, const std::string& to) {
     struct stat sb;
@@ -845,8 +872,14 @@ NTSYS(NtSetInformationFile) {
             ResolvedPath rp;
             s = resolve_nt_path(name, rp);
             if (!nt_success(s)) return s;
-            if ((rp.exists || rp.link) && !replace) return st::OBJECT_NAME_COLLISION;
-            if (rp.exists && !rp.link && rp.host != f->host_path && !file_can_be_replaced(rp.host)) return st::ACCESS_DENIED;
+            // The file itself is not in the way of its own name in another case. The new name is spelled as it is asked for.
+            while (name.ends_with(u'\\')) name.pop_back();
+            const std::u16string asked = name.substr(name.find_last_of(u"\\/") + 1);
+            auto is_asked = [&](const std::string& host) { return fold(widen(base_name(host))) == fold(asked); };
+            const bool itself = !link && (rp.exists || rp.link) && is_asked(f->host_path) && same_entry(rp.host, f->host_path);
+            std::string named = is_asked(rp.host) ? rp.host.substr(0, rp.host.rfind('/') + 1) + narrow(asked) : rp.host;
+            if ((rp.exists || rp.link) && !replace && !itself) return st::OBJECT_NAME_COLLISION;
+            if (rp.exists && !rp.link && !itself && rp.host != f->host_path && !file_can_be_replaced(rp.host)) return st::ACCESS_DENIED;
             if (link) {
                 s = rp.exists && rp.host == f->host_path ? st::SUCCESS : another_name(f->host_path, rp.host);
                 if (!nt_success(s)) return s;
@@ -854,9 +887,14 @@ NTSYS(NtSetInformationFile) {
                 break;
             }
             journal(f->host_path, kOldName);
-            if (rename(f->host_path.c_str(), rp.host.c_str()) != 0) return errno_status(errno);
-            journal(rp.host, kNewName);
-            f->host_path = rp.host;
+            if (itself) {
+                if (respell(f->host_path, named) != 0) return errno_status(errno);
+            } else {
+                if (rename(f->host_path.c_str(), rp.host.c_str()) != 0) return errno_status(errno);
+                if (named != rp.host && rename(rp.host.c_str(), named.c_str()) != 0) named = rp.host;
+            }
+            journal(named, kNewName);
+            f->host_path = named;
             f->nt_path = name;
             break;
         }
@@ -1024,7 +1062,7 @@ NTSYS(NtQueryVolumeInformationFile) {
 //   "  a period, or nothing at the end of the name ("cmd.exe.*" finds cmd.exe)
 static bool mask_match(const std::u16string& mask, const std::u16string& name) {
     if (mask.empty() || mask == u"*" || mask == u"*.*") return true;
-    const std::u16string m = upcase(mask), n = upcase(name);
+    const std::u16string m = fold(mask), n = fold(name);
     const size_t last_period = n.rfind(u'.');
     std::vector<bool> at(m.size() + 1), next;  // the places in the mask that the name so far can have led to
     at[0] = true;
@@ -1119,7 +1157,7 @@ static NTSTATUS query_directory(Call& c, u64 h, u64 iosb, u64 buf, u32 len, u32 
         std::sort(f->entries.begin(), f->entries.end(), [](const std::string& a, const std::string& b) {
             auto rank = [](const std::string& n) { return n == "." ? 0 : n == ".." ? 1 : 2; };  // programs count on these coming first
             if (rank(a) != rank(b)) return rank(a) < rank(b);
-            return upcase(widen(a)) < upcase(widen(b));
+            return fold(widen(a)) < fold(widen(b));
         });
         f->listed = true;
         f->next_entry = 0;

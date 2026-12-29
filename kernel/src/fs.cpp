@@ -1,5 +1,6 @@
 #include "fs.hpp"
 #include "image.hpp"
+#include "log.hpp"
 
 #include <dirent.h>
 #include <sys/stat.h>
@@ -21,6 +22,7 @@ void fs_init(const std::string& root) {
     g_root = root;
     while (g_root.size() > 1 && g_root.back() == '/') g_root.pop_back();
     g_volumes[0].host = g_root;
+    if (!read_case_table(g_root + "/Windows/System32/l_intl.nls")) PN_INFO("[fs] no l_intl.nls: only a to z are the same in any case");
     if (access("/", R_OK) != 0) g_volumes.back().listed = false;  // an app may not look there
 }
 
@@ -67,23 +69,13 @@ const std::string& fs_root() { return g_root; }
 
 static bool ieq(const std::u16string& a, const std::u16string& b) {
     if (a.size() != b.size()) return false;
-    for (size_t i = 0; i < a.size(); ++i) {
-        char16_t x = a[i], y = b[i];
-        if (x >= u'a' && x <= u'z') x -= 32;
-        if (y >= u'a' && y <= u'z') y -= 32;
-        if (x != y) return false;
-    }
+    for (size_t i = 0; i < a.size(); ++i)
+        if (a[i] != b[i] && fold(a[i]) != fold(b[i])) return false;
     return true;
 }
 
 static bool starts_with_i(const std::u16string& s, const std::u16string& prefix) {
     return s.size() >= prefix.size() && ieq(s.substr(0, prefix.size()), prefix);
-}
-
-static std::u16string fold(std::u16string s) {
-    for (char16_t& c : s)
-        if (c >= u'a' && c <= u'z') c -= 32;
-    return s;
 }
 
 // inotify hears nothing of what others do behind FUSE, as in the phone's shared storage.
@@ -380,6 +372,12 @@ NTSTATUS resolve_nt_path(const std::u16string& nt_in, ResolvedPath& out, struct 
         out.exists = false;
     out.host = std::move(cur);
     return st::SUCCESS;
+}
+
+void make_folders(const std::u16string& nt) {
+    ResolvedPath at;
+    do resolve_nt_path(nt, at);  // to the first one that is missing
+    while (!at.exists && mkdir(at.host.c_str(), 0755) == 0);
 }
 
 bool read_link(const std::string& host, Link& out) {

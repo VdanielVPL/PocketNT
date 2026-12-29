@@ -687,6 +687,8 @@ NTSYS(NtGetNlsSectionPtr) {
         if (id == 5) name = "normnfkc.nls";
         if (id == 6) name = "normnfkd.nls";
         if (id == 13) name = "normidna.nls";
+    } else if (type == 14) {
+        name = "l_intl.nls";
     } else {
         PN_INFO("[nls] section type %u id %u not supported", type, id);
         return st::OBJECT_NAME_NOT_FOUND;

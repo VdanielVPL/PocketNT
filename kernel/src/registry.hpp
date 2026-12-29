@@ -31,7 +31,7 @@ struct RegNode {
     Hive* hive = nullptr;
     u32 nk = 0;
     bool loaded = false;
-    // The keys below, sorted by upcased name: each is a cell of the hive as long as nobody has looked into it, or 1 + 2 * its
+    // The keys below, sorted by folded name: each is a cell of the hive as long as nobody has looked into it, or 1 + 2 * its
     // place in `made`. Some keys have tens of thousands below them, of which a process opens a few.
     std::vector<u32> kids;
     std::vector<std::shared_ptr<RegNode>> made;

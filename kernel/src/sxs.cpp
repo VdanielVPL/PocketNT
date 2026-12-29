@@ -62,7 +62,7 @@ struct Blob {
 
 u32 hash_x65599(const std::u16string& s) {
     u32 h = 0;
-    for (char16_t ch : s) h = h * 65599 + (ch >= u'a' && ch <= u'z' ? ch - 32 : ch);
+    for (char16_t ch : s) h = h * 65599 + fold(ch);
     return h;
 }
 

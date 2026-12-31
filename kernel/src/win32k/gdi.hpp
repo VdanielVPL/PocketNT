@@ -6,9 +6,12 @@
 // rotated and xored with the cookie NtGdiInit2 returned. A DC's user attributes (DC_ATTR)
 // hold its current objects, colours and modes, which gdi32 changes without calling in.
 #pragma once
+#include <cstdlib>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <new>
+#include <utility>
 #include <vector>
 
 #include "internal.hpp"
@@ -36,12 +39,36 @@ struct GdiObject {
     bool stock = false;
 };
 
+// Whether one bitmap would be too large: all of it, not one side. The shell keeps the pictures of its icons one below the other, in 129x33024 pixels at a
+// scale of 300 %, and Windows makes far longer ones. The limit for a side only keeps the size of a line within 32 bits.
+constexpr bool too_large(i32 w, i32 h, u64 most = 16384 * 16384) { return w > 0xFFFFFF || h > 0xFFFFFF || u64(w) * h > most; }
+
+// Zeros that come from the system, and are not written: where nothing is drawn, a bitmap takes no memory.
+template <typename T>
+struct ZeroAlloc {
+    using value_type = T;
+    ZeroAlloc() = default;
+    template <typename U>
+    ZeroAlloc(const ZeroAlloc<U>&) {}
+    T* allocate(size_t n) {
+        if (void* p = std::calloc(n, sizeof(T))) return static_cast<T*>(p);
+        throw std::bad_alloc();
+    }
+    void deallocate(T* p, size_t) { std::free(p); }
+    template <typename U>
+    void construct(U*) {}  // by resize() of a new vector
+    template <typename U, typename... Args>
+    void construct(U* p, Args&&... args) { ::new (static_cast<void*>(p)) U(std::forward<Args>(args)...); }
+    template <typename U>
+    bool operator==(const ZeroAlloc<U>&) const { return true; }
+};
+
 // Pixels are 32-bit BGRX, top-down, whatever the bitmap's nominal format.
 struct Bitmap : GdiObject {
     Bitmap() : GdiObject(GDI_BITMAP) {}
     i32 width = 0, height = 0;
     u16 bpp = 32, planes = 1;
-    std::vector<u32> pixels;
+    std::vector<u32, ZeroAlloc<u32>> pixels;
     u32* external = nullptr;  // pixels kept elsewhere: a window's surface
     // A DIB section: its pixels are the program's memory. 32-bit ones are drawn on in place;
     // others through `pixels`, read (load) before and written back (store) after.

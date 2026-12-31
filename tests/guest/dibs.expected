@@ -50,4 +50,22 @@ compatible with a section of 24 bits: 7x4, 24 bits, line 24, has pixels, a secti
 compatible with a section of 32 bits: 7x4, 32 bits, line 28, has pixels, a section
     first pixel 000000
     0 colours, the same
+tall, one bit: 129x33024, 1 bits, line 18, no pixels, a bitmap
+    the last pixels 000000 ffffff
+tall, compatible: 129x33024, 32 bits, line 516, no pixels, a bitmap
+    the last pixels 000000 ffffff
+tall, from a header: 129x33024, 32 bits, line 516, no pixels, a bitmap
+    the last pixels 000000 ffffff
+tall, a section: 129x33024, 32 bits, line 516, has pixels, a section
+    first pixel 000000
+    the last pixels 000000 ffffff
+wide, one bit: 33024x129, 1 bits, line 4128, no pixels, a bitmap
+    the last pixels 000000 ffffff
+wide, compatible: 33024x129, 32 bits, line 132096, no pixels, a bitmap
+    the last pixels 000000 ffffff
+wide, from a header: 33024x129, 32 bits, line 132096, no pixels, a bitmap
+    the last pixels 000000 ffffff
+wide, a section: 33024x129, 32 bits, line 132096, has pixels, a section
+    first pixel 000000
+    the last pixels 000000 ffffff
 [exit 0]

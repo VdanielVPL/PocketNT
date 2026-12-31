@@ -92,7 +92,7 @@ Picture read_dib(const u8* data, u64 size) {
     const u32 bits = h[3] >> 16;
     const i32 w = static_cast<i32>(h[1]), tall = static_cast<i32>(h[2]);
     if ((h[0] != 40 && h[0] != 108 && h[0] != 124) || size < h[0] || (bits != 24 && bits != 32) || (h[4] != 0 && h[4] != 3)) return {};
-    if (w <= 0 || w > 16384 || !tall || tall < -16384 || tall > 16384) return {};
+    if (w <= 0 || !tall || tall == INT32_MIN) return {};
     u64 at = h[0];
     if (h[4] == 3) {
         if (size < 52) return {};
@@ -101,7 +101,7 @@ Picture read_dib(const u8* data, u64 size) {
     }
     const i32 height = tall < 0 ? -tall : tall;
     const u64 step = bits / 8, stride = (w * step + 3) & ~u64{3};
-    if (masks[0] != 0xFF0000 || masks[1] != 0xFF00 || masks[2] != 0xFF || size - at < stride * height) return {};
+    if (masks[0] != 0xFF0000 || masks[1] != 0xFF00 || masks[2] != 0xFF || too_large(w, height) || size - at < stride * height) return {};
     Picture p{w, height, std::vector<u32>(size_t(w) * height)};
     for (i32 y = 0; y < height; ++y) {
         const u8* from = data + at + stride * (tall < 0 ? y : height - 1 - y);

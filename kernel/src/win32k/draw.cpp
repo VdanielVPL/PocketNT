@@ -1022,7 +1022,7 @@ NTSYS(NtGdiCreateCompatibleBitmap) {
     if (w <= 0 || h <= 0) {
         w = h = 1;
     }
-    if (w > 16384 || h > 16384) return 0;
+    if (too_large(w, h)) return 0;
     auto d = dc_of(c.arg(0));
     // Compatible with a DIB section is another one, which programs count on to get at the pixels.
     if (d && d->memory && d->surface && d->surface->dib_bits) {
@@ -1033,7 +1033,7 @@ NTSYS(NtGdiCreateCompatibleBitmap) {
     b->width = w;
     b->height = h;
     b->bpp = (d && d->memory && d->surface && d->surface->bpp == 1) ? 1 : 32;
-    b->pixels.assign(size_t(w) * h, 0);
+    b->pixels.resize(size_t(w) * h);
     return gdi_insert(b);
 }
 

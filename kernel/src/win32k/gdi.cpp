@@ -293,13 +293,13 @@ NTSYS(NtGdiCreateSolidBrush) { return gdi_insert(new_brush(0, c.arg32(0) & 0xFFF
 NTSYS(NtGdiCreateBitmap) {
     i32 w = static_cast<i32>(c.arg32(0)), h = static_cast<i32>(c.arg32(1));
     u32 planes = c.arg32(2), bpp = c.arg32(3);
-    if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return 0;
+    if (w <= 0 || h <= 0 || too_large(w, h)) return 0;
     auto b = std::make_shared<Bitmap>();
     b->width = w;
     b->height = h;
     b->planes = static_cast<u16>(planes);
     b->bpp = static_cast<u16>(bpp * planes);
-    b->pixels.assign(size_t(w) * h, 0);
+    b->pixels.resize(size_t(w) * h);
     if (u64 bits = c.arg(4)) {  // rows of the given format, each padded to 16 bits
         u32 stride = ((u32(w) * b->bpp + 15) / 16) * 2;
         for (i32 y = 0; y < h; ++y) {

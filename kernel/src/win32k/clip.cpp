@@ -97,7 +97,7 @@ void set_clip(Dc& d, Rects r) {
 // What clips the DC now, for operations that start from "everything".
 Rects current_clip(Dc& d) {
     if (d.has_region) return d.region;
-    return Rects{Rect{-32768, -32768, 32767, 32767}};
+    return Rects{Rect{-0x4000000, -0x4000000, 0x3FFFFFF, 0x3FFFFFF}};  // coordinates of regions have 27 bits
 }
 
 }  // namespace

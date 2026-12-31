@@ -77,5 +77,16 @@ int main() {
     SetDIBits(dc, b, 0, 3, reinterpret_cast<BYTE *>(i) + 40, i, DIB_RGB_COLORS);
     give(CF_BITMAP, b);
     look("a bitmap");
+    // As long as a picture of a whole web page.
+    const int w = 5, h = 40000;
+    HGLOBAL page = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, 40 + w * h * 4);
+    *static_cast<BITMAPINFOHEADER *>(GlobalLock(page)) = {40, w, h, 1, 32};
+    GlobalUnlock(page);
+    give(CF_DIB, page);
+    OpenClipboard(nullptr);
+    BITMAP m = {};
+    GetObjectW(GetClipboardData(CF_BITMAP), sizeof m, &m);
+    printf("a long one: bitmap of %ldx%ld\n", m.bmWidth, m.bmHeight);
+    CloseClipboard();
     return 0;
 }

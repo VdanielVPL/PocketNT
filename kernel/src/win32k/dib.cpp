@@ -64,7 +64,7 @@ bool parse(u64 info, u32 usage, Dib& d) {
         d.height = -d.height;
         d.bottom_up = false;
     }
-    if (d.width <= 0 || d.width > 32768 || d.height > 32768 || !d.bpp) return false;
+    if (d.width <= 0 || too_large(d.width, d.height, u64(32768) * 32768) || !d.bpp) return false;
     d.stride = (u32(d.width) * d.bpp + 31) / 32 * 4;
     for (u32 i = 0; i < d.ncolors; ++i) {
         u32 px;
@@ -313,7 +313,7 @@ std::shared_ptr<Bitmap> dib_like(const Bitmap& from, i32 width, i32 height) {
     std::memcpy(b->masks, from.masks, sizeof b->masks);
     b->compression = from.compression;
     b->shadow = from.shadow;
-    if (b->shadow) b->pixels.assign(size_t(width) * height, 0);
+    if (b->shadow) b->pixels.resize(size_t(width) * height);
     return b;
 }
 
@@ -349,7 +349,7 @@ NTSYS(NtGdiCreateDIBSection) {
     b->compression = d.compression;
     std::memcpy(b->per_meter, d.per_meter, sizeof b->per_meter);
     b->shadow = !(d.bpp == 32 && d.masks[0] == 0xFF0000 && d.masks[1] == 0xFF00 && d.masks[2] == 0xFF);
-    if (b->shadow) b->pixels.assign(size_t(d.width) * d.height, 0);
+    if (b->shadow) b->pixels.resize(size_t(d.width) * d.height);
     if (u64 out = c.arg(8)) *gp<u64>(out) = base;
     return gdi_insert(b);
 }
@@ -396,7 +396,7 @@ void session_dib(u64 h) {
     std::memcpy(b->masks, d.masks, sizeof b->masks);
     b->compression = d.compression;
     b->shadow = !(d.bpp == 32 && d.masks[0] == 0xFF0000 && d.masks[1] == 0xFF00 && d.masks[2] == 0xFF);
-    if (b->shadow) b->pixels.assign(size_t(d.width) * d.height, 0);
+    if (b->shadow) b->pixels.resize(size_t(d.width) * d.height);
     busy = true;
     gdi_adopt(b, d.handle);
     busy = false;
@@ -458,11 +458,11 @@ NTSYS(NtGdiCreateDIBitmapInternal) {
     }
     if (!b) {
         h = std::abs(h);
-        if (w <= 0 || h <= 0 || w > 16384 || h > 16384) return 0;
+        if (w <= 0 || h <= 0 || too_large(w, h)) return 0;
         b = std::make_shared<Bitmap>();
         b->width = w;
         b->height = h;
-        b->pixels.assign(size_t(w) * h, 0);
+        b->pixels.resize(size_t(w) * h);
     }
     b->bpp = 32;
     return gdi_insert(b);

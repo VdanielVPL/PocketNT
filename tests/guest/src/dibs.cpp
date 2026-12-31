@@ -85,5 +85,34 @@ int main() {
         printf("    %u colours, %s\n", n, !memcmp(t, i.colors, n * 4) ? "the same" : "others");
         SelectObject(mem, old);
     }
+    // The shell keeps the pictures of its icons one below the other. A side may be longer than 32767 pixels.
+    const struct {
+        const char* what;
+        int w, h;
+    } long_ones[] = {{"tall", 129, 33024}, {"wide", 33024, 129}};
+    for (auto& l : long_ones) {
+        BITMAPINFO i = {{sizeof i.bmiHeader, l.w, -l.h, 1, 32, BI_RGB}, {}};
+        void* bits = nullptr;
+        const struct {
+            const char* how;
+            HBITMAP b;
+        } made[] = {{"one bit", CreateBitmap(l.w, l.h, 1, 1, nullptr)},
+                    {"compatible", CreateCompatibleBitmap(screen, l.w, l.h)},
+                    {"from a header", CreateDIBitmap(screen, &i.bmiHeader, 0, nullptr, nullptr, 0)},
+                    {"a section", CreateDIBSection(screen, &i, DIB_RGB_COLORS, &bits, nullptr, 0)}};
+        for (auto& m : made) {
+            char what[64];
+            sprintf(what, "%s, %s", l.what, m.how);
+            show(what, m.b);
+            IntersectClipRect(mem, l.w - 1, 0, l.w, l.h);
+            HGDIOBJ old = SelectObject(mem, m.b);
+            PatBlt(mem, 0, l.h - 1, l.w, 1, WHITENESS);
+            SelectClipRgn(mem, nullptr);
+            PatBlt(mem, l.w - 2, l.h - 1, 1, 1, BLACKNESS);
+            printf("    the last pixels %06lx %06lx\n", GetPixel(mem, l.w - 2, l.h - 1), GetPixel(mem, l.w - 1, l.h - 1));
+            SelectObject(mem, old);
+            DeleteObject(m.b);
+        }
+    }
     DeleteFileW(name);
 }

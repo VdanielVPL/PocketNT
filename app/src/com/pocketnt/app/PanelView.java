@@ -20,6 +20,7 @@ import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -182,6 +183,32 @@ final class PanelView extends View {
     void show(Bitmap b) {
         shown = b;
         if (!externalTouchpad) postInvalidateOnAnimation();
+    }
+
+    private int[] awaited;  // the size of the picture that is to come after a turn
+    private long awaitedUntil;
+    private final ViewTreeObserver.OnPreDrawListener awaits = this::cameOrLate;
+
+    /**
+     * After a turn Android shows the screen as it was until this window draws. So that waits for Windows' picture of the new size, or the old one
+     * would be seen in the middle of a black screen. If none comes, it does not wait for long.
+     */
+    void awaitPicture(int[] size, boolean turned) {
+        if (awaited == null && !turned || shown == null || externalTouchpad) return;
+        if (awaited == null) {
+            getViewTreeObserver().addOnPreDrawListener(awaits);
+            awaitedUntil = SystemClock.uptimeMillis() + 300;
+        }
+        awaited = size;
+    }
+
+    private boolean cameOrLate() {
+        if (awaited == null) return true;
+        Bitmap b = shown;
+        if ((b.getWidth() != awaited[0] || b.getHeight() != awaited[1]) && SystemClock.uptimeMillis() < awaitedUntil) return false;
+        awaited = null;
+        getViewTreeObserver().removeOnPreDrawListener(awaits);
+        return true;
     }
 
     void setCaret(Rect r, Rect window) {

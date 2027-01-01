@@ -263,6 +263,7 @@ those tests. Most are scripts. The programs among them are in `tests/guest/src`:
 | `sameserial` | The volume's number is the same whether a file is asked for it by its name or by a handle |
 | `monitorof` | The monitor as a window sees it, with and without the taskbar, and its points on the screen |
 | `fullmode` | A window that fills the screen stays there when the screen gets another size |
+| `background` | The screen is turned and no shell paints the desktop: it shows the middle of what was there |
 | `barscale` | The display gets another scale: the taskbar is drawn in all of its new height as soon as it has it |
 | `placement` | `GetWindowPlacement` with a work area smaller than the screen; the least size of a window |
 | `taskbar` | A taskbar of another program takes the place of ours and gives it back: the work area and maximized windows |

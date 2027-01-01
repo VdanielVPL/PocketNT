@@ -26,17 +26,38 @@ i32 dp(i32 v) {
 
 namespace {
 
-// The desktop's own picture, until a program paints it: a plain blue, a little darker towards the bottom.
-void paint_background(i32 w, i32 h) {
+// Room for the desktop's own picture.
+u32* background(i32 w, i32 h) {
     Display& d = display();
     const u64 size = u64(w) * u64(h) * 4;
     if (size > d.background_size) {  // the old one stays: a program may be drawing on it
         d.background = shm_alloc(size);
         d.background_size = size;
     }
+    return gp<u32>(d.background);
+}
+
+// Until a program paints it: a plain blue, a little darker towards the bottom.
+void paint_background(i32 w, i32 h) {
+    u32* to = background(w, h);
     for (i32 y = 0; y < h; ++y) {
         u32 k = static_cast<u32>(y * 40 / h);
-        std::fill_n(gp<u32>(d.background) + size_t(y) * w, w, 0x000A3A8A - 0x000100 * (k / 2) - k);
+        std::fill_n(to + size_t(y) * w, w, 0x000A3A8A - 0x000100 * (k / 2) - k);
+    }
+}
+
+// On a screen of another size it shows what was there, until our shell has painted the wallpaper for that. It is cut as the shell does it
+// (shell/wallpaper.cpp), so that it does not jump then.
+void fit_background(i32 old_w, i32 old_h, i32 w, i32 h) {
+    const u32* was = gp<u32>(display().background);
+    const std::vector<u32> from(was, was + size_t(old_w) * old_h);
+    u32* to = background(w, h);
+    const i32 part_w = std::min<i64>(old_w, i64(old_h) * w / h), part_h = std::min<i64>(old_h, i64(old_w) * h / w);
+    std::vector<i32> column(w);
+    for (i32 x = 0; x < w; ++x) column[x] = (old_w - part_w) / 2 + i64(x) * part_w / w;
+    for (i32 y = 0; y < h; ++y) {
+        const u32* row = &from[size_t((old_h - part_h) / 2 + i64(y) * part_h / h) * old_w];
+        for (i32 x = 0; x < w; ++x) *to++ = row[column[x]];
     }
 }
 
@@ -60,7 +81,7 @@ void resize_screen(i32 w, i32 h, u32 dpi) {
     const Rect old{0, 0, d.w, d.h};
     d.w = w;
     d.h = h;
-    if (resized) paint_background(w, h);
+    if (resized) fit_background(old.right, old.bottom, w, h);
     d.dirty = Rect{0, 0, w, h};
     if (!session_has(SLOT_SHARED) || !session_has(SLOT_WINDOWS) || !session_has(SLOT_QUEUES)) return;
     // What the taskbar takes stays as wide.

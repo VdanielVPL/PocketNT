@@ -101,7 +101,7 @@ NTSTATUS share_open(int fd, u32 access, u32 share);
 void section_open(int fd, bool image);   // fd is a section's own open file
 void section_closed(int fd);
 void release_files();                    // the process ends: before anyone hears of it
-bool file_has_section(int fd);           // a file that has one cannot be deleted
+bool file_has_section(int fd);           // a file that has one cannot be deleted or made shorter
 bool file_can_be_replaced(const std::string& host_path);
 
 // Named pipes (nt/pipe.cpp). `name` is what follows \Device\NamedPipe\.

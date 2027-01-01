@@ -347,6 +347,10 @@ static NTSTATUS open_file(Call& c, u64 handle_out, u32 access, u64 attrs, u64 io
         return s;
     }
     if (replaces) {
+        if (file_has_section(fd)) {
+            ::close(fd);
+            return 0xC0000243;  // STATUS_USER_MAPPED_FILE
+        }
         if (ftruncate(fd, 0) != 0) {
             ::close(fd);
             return errno_status(errno);
@@ -904,11 +908,19 @@ NTSYS(NtSetInformationFile) {
             f->changed = true;
             break;
         }
-        case 20:   // FileEndOfFileInformation
-            PN_TRACE("    %s: end at %lld", f->host_path.c_str(), (long long)*gp<int64_t>(buf));
-            if (ftruncate(f->fd, *gp<int64_t>(buf)) != 0) return errno_status(errno);
+        case 20: {  // FileEndOfFileInformation
+            if (c.arg32(3) < 8) return st::INFO_LENGTH_MISMATCH;
+            const i64 size = *gp<i64>(buf);
+            PN_TRACE("    %s: end at %lld", f->host_path.c_str(), (long long)size);
+            if (f->dev != Device::Disk || f->directory || size < 0) return st::INVALID_PARAMETER;
+            if (!(file_rights(f->access) & 0x2)) return st::ACCESS_DENIED;  // FILE_WRITE_DATA
+            struct stat sb;
+            if (fstat(f->fd, &sb) != 0) return errno_status(errno);
+            if (size < sb.st_size && file_has_section(f->fd)) return 0xC0000243;  // STATUS_USER_MAPPED_FILE
+            if (ftruncate(f->fd, size) != 0) return errno_status(errno);
             f->changed = true;
             break;
+        }
         case 10:
         case 65:    // FileRenameInformation(Ex)
         case 11:

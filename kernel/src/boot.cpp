@@ -850,7 +850,9 @@ static std::u16string fewer_processes(const std::u16string& image, const std::u1
             f->fd = fd;
             return f;
         }
-        return make_fd_file(fd, false, dev_of(fd));
+        auto f = make_fd_file(fd, false, dev_of(fd));
+        f->access = 0x12019F;
+        return f;
     };
     u64 hin, hout, herr, hcon;
     if (spec.child) {

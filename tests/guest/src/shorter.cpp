@@ -1,4 +1,5 @@
 // A file is overwritten with a shorter text, in the two ways that set its allocation size: nothing of the old text may stay.
+// While it is mapped it cannot be made shorter in any way.
 #include <windows.h>
 
 #include <cstdio>
@@ -38,13 +39,20 @@ static void make() {
     set(h, FileEndOfFileInfo, 10000);
     CloseHandle(h);
 }
-static void allocate(LONGLONG size, DWORD access = GENERIC_WRITE) {
+static void allocate(LONGLONG size, DWORD access = GENERIC_WRITE, FILE_INFO_BY_HANDLE_CLASS what = FileAllocationInfo) {
     HANDLE h = open(OPEN_EXISTING, access);
-    const DWORD e = set(h, FileAllocationInfo, size) ? 0 : GetLastError();
+    const DWORD e = set(h, what, size) ? 0 : GetLastError();
     LARGE_INTEGER now{};
     GetFileSizeEx(h, &now);
     CloseHandle(h);
     printf("%lld: error %lu, size %lld\n", size, e, now.QuadPart);
+}
+static void end(LONGLONG size, DWORD access = GENERIC_WRITE) { allocate(size, access, FileEndOfFileInfo); }
+static void open_anew(const char *what, DWORD how) {
+    HANDLE h = open(how);
+    const DWORD e = h == INVALID_HANDLE_VALUE ? GetLastError() : 0;
+    if (!e) CloseHandle(h);
+    printf("%s: error %lu\n", what, e);
 }
 
 int main() {
@@ -60,6 +68,7 @@ int main() {
     puts("without the right to write data");
     make();
     allocate(0, FILE_APPEND_DATA);
+    end(0, FILE_APPEND_DATA);
 
     puts("mapped");
     HANDLE h = open(OPEN_EXISTING, GENERIC_READ);
@@ -68,8 +77,14 @@ int main() {
     CloseHandle(map);
     CloseHandle(h);
     for (LONGLONG size : {20000, 9999, 0}) allocate(size);
+    open_anew("CREATE_ALWAYS", CREATE_ALWAYS);
+    open_anew("TRUNCATE_EXISTING", TRUNCATE_EXISTING);
+    puts("its end set to");
+    for (LONGLONG size : {-1, 9999, 0, 10000, 20000}) end(size);
     UnmapViewOfFile(view);
     puts("not mapped any more");
+    end(10000);
+    open_anew("CREATE_ALWAYS", CREATE_ALWAYS);
     allocate(0);
     DeleteFileW(kFile);
 

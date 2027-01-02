@@ -1,0 +1,160 @@
+# Trial 4 on 583011e3:
+# Compares main (base), fix.patch (fix), and simple.patch (simple):
+# - break-tests: adversarial checks for Q1 (2nd put_back: known, unknown, overflow, late folder,
+#   drag in 2s, Sort in 2s), Q2 (quick turns 15..1050ms calm & busy + registry, scale, restart while turning),
+#   Q3 (SPI_SETWORKAREA without a turn: fullscreen, hide/show, taskbar height, unsaved move, edge 80).
+# - compare-one-runner: on ONE runner, base vs fix vs simple on 10x calm & 10x busy iconplaces (test.patch),
+#   12 other desktop/shell tests, times at 100/150/225% (6 & 18 icons), and Auto Arrange.
+name: Trial
+on:
+  push:
+    branches: [temp-test-iconfix4]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir -p g
+          pip install --break-system-packages ziglang==0.17.0 | tail -1
+          printf '#!/bin/sh\nexec python3 -m ziglang "$@"\n' | sudo tee /usr/local/bin/zig >/dev/null; sudo chmod +x /usr/local/bin/zig
+          zig c++ -target aarch64-windows-gnu -O1 -w -s -static -o g/breaktest.exe trial/breaktest.cpp -lole32 -lshell32 -luuid -luser32 -lgdi32 -ladvapi32
+          git apply trial/simple.patch
+          ./scripts/build_shell.sh | tail -1
+          cp build/guest/pntshell.exe g/shell-simple.exe
+      - uses: actions/upload-artifact@v4
+        with: { name: g, path: g, retention-days: 1 }
+
+  break-tests:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: k, path: pnt, run-id: 53302564468, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: g, path: g }
+      - run: |
+          cp g/shell-simple.exe pnt/shell-simple.exe
+          sudo sysctl kernel.yama.ptrace_scope=0; sudo scripts/local/tzdata.py /system/usr/share/zoneinfo/tzdata
+          python3 scripts/get_windows.py en windows.esd; chmod +x pnt/pocketnt pnt/pntsetup
+          edition=$(pnt/pntsetup list windows.esd | awk -F'\t' '$2 == "Professional" && $5 == "12" && $7 == "Client" { print $1; exit }')
+          pnt/pntsetup install windows.esd "$edition" pnt/rootfs | tail -1; rm windows.esd
+          mkdir -p pnt/rootfs/t; cp pnt/t/*.exe g/breaktest.exe pnt/rootfs/t/
+          (cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver | tail -1)
+          cp -a --reflink=auto pnt/rootfs pnt/rootfs-clean
+          cd pnt
+          run_bt() {
+            tag=$1 v=$2 dpi=$3 screen=$4 cmd=$5 lim=$6
+            rm -rf rootfs; cp -a --reflink=auto rootfs-clean rootfs
+            cp shell-$v.exe rootfs/Windows/System32/pntshell.exe
+            printf '@echo off\r\nstart C:\\Windows\\System32\\pntshell.exe\r\n%s\r\nstart /b C:\\t\\poweroff.exe\r\n' "$cmd" > rootfs/t/run.cmd
+            : > rootfs/t/in.txt
+            POCKETNT_NO_COUNTER=1 POCKETNT_DPI=$dpi POCKETNT_SCREEN_SIZE=$screen POCKETNT_INPUT=$PWD/rootfs/t/in.txt \
+              timeout "$lim" ./pocketnt --root rootfs cmd.exe /c 'C:\t\run.cmd' 2>/dev/null | tr -d '\r' | sed "s/^/BT $tag-$v /" || echo "BT $tag-$v [TIMEOUT/ERR]"
+          }
+          for v in base fix simple; do
+            run_bt q1 $v 216 2304x1440 'C:\t\breaktest.exe q1 C:\t\in.txt' 180
+            run_bt q1_ovf $v 216 1280x800 'C:\t\breaktest.exe q1_overflow C:\t\in.txt' 150
+            run_bt q2_quick_calm $v 216 2304x1440 'C:\t\breaktest.exe q2_quick C:\t\in.txt' 260
+            run_bt q2_restart $v 216 2304x1440 'C:\t\breaktest.exe q2_restart C:\t\in.txt' 150
+            run_bt q3_workarea $v 216 2304x1440 'C:\t\breaktest.exe q3_workarea C:\t\in.txt' 150
+            run_bt q2_scale $v 216 2304x1440 'C:\t\icontest.exe scale C:\t\in.txt 2304 1440 216 144 340' 180
+          done
+          for i in $(seq $(nproc)); do sh -c 'while :; do :; done' & done
+          trap 'pkill -f "while :" || true' EXIT
+          for v in base fix simple; do
+            run_bt q2_quick_busy $v 216 2304x1440 'C:\t\breaktest.exe q2_quick C:\t\in.txt' 280
+          done
+
+  compare-one-runner:
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: k, path: pnt, run-id: 53302564468, github-token: "${{ github.token }}" }
+      - uses: actions/download-artifact@v4
+        with: { name: g, path: g }
+      - run: |
+          set -o pipefail
+          git apply trial/test.patch
+          cp g/shell-simple.exe pnt/shell-simple.exe
+          sudo sysctl kernel.yama.ptrace_scope=0; sudo scripts/local/tzdata.py /system/usr/share/zoneinfo/tzdata
+          python3 scripts/get_windows.py en windows.esd; chmod +x pnt/pocketnt pnt/pntsetup
+          edition=$(pnt/pntsetup list windows.esd | awk -F'\t' '$2 == "Professional" && $5 == "12" && $7 == "Client" { print $1; exit }')
+          pnt/pntsetup install windows.esd "$edition" pnt/rootfs | tail -1; rm windows.esd
+          mkdir -p pnt/rootfs/t; cp pnt/t/*.exe g/breaktest.exe pnt/rootfs/t/
+          (cd pnt && timeout 120 ./pocketnt --root rootfs cmd.exe /c ver | tail -1)
+          cp -a --reflink=auto pnt/rootfs pnt/rootfs-clean
+
+          OTHER="barscale bartip desktops hung live_dpi movingwall startscale taskbar todesktop tray turned wallpaper"
+          for v in base fix simple; do
+            echo "=== SUITE $v ==="
+            rm -rf pnt/rootfs; cp -a --reflink=auto pnt/rootfs-clean pnt/rootfs
+            cp pnt/shell-$v.exe pnt/rootfs/Windows/System32/pntshell.exe
+            PNT_DIR="$PWD/pnt" ./scripts/test_local.sh $OTHER | sed "s/^/SUITE-$v /" || true
+          done
+
+          run_turns() {
+            v=$1 dpi=$2 screen=$3 nf=$4
+            W=$(cut -dx -f1 <<< "$screen") H=$(cut -dx -f2 <<< "$screen")
+            rm -rf pnt/rootfs; cp -a --reflink=auto pnt/rootfs-clean pnt/rootfs
+            cp pnt/shell-$v.exe pnt/rootfs/Windows/System32/pntshell.exe
+            printf '@echo off\r\nstart C:\\Windows\\System32\\pntshell.exe\r\nC:\\t\\icontest.exe turns C:\\t\\in.txt %s %s %s %s 4 %s\r\nstart /b C:\\t\\poweroff.exe\r\n' "$W" "$H" "$H" "$W" "$nf" > pnt/rootfs/t/run.cmd
+            : > pnt/rootfs/t/in.txt
+            (cd pnt && POCKETNT_NO_COUNTER=1 POCKETNT_DPI=$dpi POCKETNT_SCREEN_SIZE=$screen POCKETNT_INPUT=$PWD/rootfs/t/in.txt \
+              timeout 150 ./pocketnt --root rootfs cmd.exe /c 'C:\t\run.cmd' 2>/dev/null | tr -d '\r' | sed "s/^/TIME $v-$dpi-$screen-n$nf /")
+          }
+          run_auto() {
+            v=$1
+            rm -rf pnt/rootfs; cp -a --reflink=auto pnt/rootfs-clean pnt/rootfs
+            cp pnt/shell-$v.exe pnt/rootfs/Windows/System32/pntshell.exe
+            printf '@echo off\r\nstart C:\\Windows\\System32\\pntshell.exe\r\nC:\\t\\breaktest.exe auto C:\\t\\in.txt\r\nstart /b C:\\t\\poweroff.exe\r\n' > pnt/rootfs/t/run.cmd
+            : > pnt/rootfs/t/in.txt
+            (cd pnt && POCKETNT_NO_COUNTER=1 POCKETNT_DPI=216 POCKETNT_SCREEN_SIZE=2304x1440 POCKETNT_INPUT=$PWD/rootfs/t/in.txt \
+              timeout 150 ./pocketnt --root rootfs cmd.exe /c 'C:\t\run.cmd' 2>/dev/null | tr -d '\r' | sed "s/^/AUTO $v /")
+          }
+          for v in base fix simple; do
+            run_turns $v 96 1280x800 6
+            run_turns $v 144 2304x1440 6
+            run_turns $v 216 2304x1440 6
+            run_turns $v 216 2304x1440 18
+            run_auto $v
+          done
+
+          for v in base fix simple; do
+            pass=0; fail=0
+            for r in $(seq 1 10); do
+              rm -rf pnt/rootfs; cp -a --reflink=auto pnt/rootfs-clean pnt/rootfs
+              cp pnt/shell-$v.exe pnt/rootfs/Windows/System32/pntshell.exe
+              if PNT_DIR="$PWD/pnt" ./scripts/test_local.sh iconplaces | sed "s/^/CALM-$v #$r /"; then
+                pass=$((pass + 1))
+              else
+                fail=$((fail + 1))
+              fi
+            done
+            echo "SUMMARY iconplaces-calm-$v: $pass passed, $fail failed"
+          done
+
+          for i in $(seq $(nproc)); do sh -c 'while :; do :; done' & done
+          trap 'pkill -f "while :" || true' EXIT
+          for v in base fix simple; do
+            pass=0; fail=0
+            for r in $(seq 1 10); do
+              rm -rf pnt/rootfs; cp -a --reflink=auto pnt/rootfs-clean pnt/rootfs
+              cp pnt/shell-$v.exe pnt/rootfs/Windows/System32/pntshell.exe
+              if PNT_DIR="$PWD/pnt" ./scripts/test_local.sh iconplaces | sed "s/^/BUSY-$v #$r /"; then
+                pass=$((pass + 1))
+              else
+                fail=$((fail + 1))
+              fi
+            done
+            echo "SUMMARY iconplaces-busy-$v: $pass passed, $fail failed"
+          done

@@ -1,0 +1,44 @@
+diff --git a/shell/main.cpp b/shell/main.cpp
+index b4f36a1d..eb68f4fa 100644
+--- a/shell/main.cpp
++++ b/shell/main.cpp
+@@ -231,6 +231,7 @@ static void put_back(HWND list) {
+ }
+ 
+ static constexpr UINT_PTR kLook = 0x504E55;
++static constexpr UINT kArranged = WM_APP + 1;
+ static ULONGLONG g_loaded_by;  // the icons come one after the other, on a busy phone with pauses
+ 
+ // Some time after the list was painted, once nothing changes any more: icons go back to their places as they come and when the screen gets
+@@ -283,6 +284,10 @@ static LRESULT CALLBACK dragging(HWND list, UINT msg, WPARAM wp, LPARAM lp, UINT
+         look_at_icons(list);
+         return 0;
+     }
++    if (msg == kArranged) {
++        put_back(list);
++        return 0;
++    }
+     if (msg == WM_PAINT && GetTickCount64() >= g_loaded_by) SetTimer(list, kLook, 1000, nullptr);
+     if ((msg == WM_STYLECHANGING || msg == WM_STYLECHANGED) && static_cast<int>(wp) == GWL_STYLE) {
+         const LRESULT done = DefSubclassProc(list, msg, wp, lp);
+@@ -329,12 +334,20 @@ static LRESULT CALLBACK dragging(HWND list, UINT msg, WPARAM wp, LPARAM lp, UINT
+     return done;
+ }
+ 
++// When the screen is turned, the shell arranges the icons for the new work area. They go back to their places before it paints them.
++static LRESULT CALLBACK work_area(HWND progman, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR, DWORD_PTR list) {
++    const LRESULT done = DefSubclassProc(progman, msg, wp, lp);
++    if (msg == WM_SETTINGCHANGE && wp == SPI_SETWORKAREA) SendMessageW(reinterpret_cast<HWND>(list), kArranged, 0, 0);
++    return done;
++}
++
+ static void CALLBACK space_icons(HWND progman, UINT, UINT_PTR timer, DWORD) {
+     HWND view = FindWindowExW(progman, nullptr, L"SHELLDLL_DefView", nullptr);
+     HWND list = view ? FindWindowExW(view, nullptr, L"SysListView32", nullptr) : nullptr;
+     if (!list) return;
+     KillTimer(progman, timer);
+     SetWindowSubclass(list, dragging, 2, 0);
++    SetWindowSubclass(progman, work_area, 1, reinterpret_cast<DWORD_PTR>(list));
+     g_loaded_by = GetTickCount64() + 15000;
+     SetTimer(list, kLook, 400, nullptr);
+     if (ui::px(96) == 96) return;

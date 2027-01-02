@@ -1,0 +1,101 @@
+diff --git a/scripts/test_device.sh b/scripts/test_device.sh
+index 6ac36e30..0fd08e77 100755
+--- a/scripts/test_device.sh
++++ b/scripts/test_device.sh
+@@ -450,7 +450,7 @@ for n in "${names[@]}"; do
+         [[ "$n" = gamepad* ]] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/pad.in" && adb shell ": > $PNT_DIR/rootfs/t/pad.in" </dev/null
+         [ "$n" = wallpaper ] && env+=" POCKETNT_DPI=96 POCKETNT_SCREEN_SIZE=1280x800 POCKETNT_INPUT=$PNT_DIR/rootfs/t/wallpaper.in" && adb shell ": > $PNT_DIR/rootfs/t/wallpaper.in" </dev/null
+         [ "$n" = keypoll ] && env+=" POCKETNT_INPUT=$PNT_DIR/rootfs/t/keypoll.in" && adb shell ": > $PNT_DIR/rootfs/t/keypoll.in" </dev/null
+-        if [[ $n == live_dpi || $n == startscale ]]; then
++        if [[ $n == live_dpi || $n == startscale || $n == iconplaces ]]; then
+             adb shell "cd $PNT_DIR && : >rootfs/t/$n.in"
+             env+=" POCKETNT_DPI=96 POCKETNT_SCREEN_SIZE=1280x800 POCKETNT_INPUT=$PNT_DIR/rootfs/t/$n.in"
+         fi
+diff --git a/tests/guest/iconplaces.expected b/tests/guest/iconplaces.expected
+index 368ce9ad..24df83fb 100644
+--- a/tests/guest/iconplaces.expected
++++ b/tests/guest/iconplaces.expected
+@@ -4,4 +4,5 @@ after the desktop started again: in their places yes
+ one that came meanwhile: there yes, icons on top of each other 0
+ one is dragged: elsewhere yes
+ after another start and Refresh: in their places yes
++after turning the screen: in their places yes, and back yes
+ [exit 0]
+diff --git a/tests/guest/src/iconplaces.cpp b/tests/guest/src/iconplaces.cpp
+index 3fc185b3..3dc447ef 100644
+--- a/tests/guest/src/iconplaces.cpp
++++ b/tests/guest/src/iconplaces.cpp
+@@ -1,5 +1,6 @@
+ // Icons of the desktop are moved, not dragged with the mouse, and the desktop is ended and starts again. They are where they were, and a folder
+-// that came meanwhile lies on none of them. Then one is dragged, and Refresh after the next start leaves all where they are. Waits for the desktop.
++// that came meanwhile lies on none of them. Then one is dragged, and Refresh after the next start leaves all where they are. Turning the screen
++// puts them in that screen's places at once, without waiting for the timer. Waits for the desktop.
+ #include <windows.h>
+ #include <commctrl.h>
+ #include <shlobj.h>
+@@ -134,7 +135,23 @@ static void start_desktop() {
+     wait(30, find_list);
+ }
+ 
++static bool turn(int w, int h) {
++    if (FILE *f = fopen("C:\\t\\iconplaces.in", "ab")) fprintf(f, "z %d %d\n", w, h), fclose(f);
++    HWND bar = FindWindowW(L"Shell_TrayWnd", nullptr);
++    auto sized = [&] {
++        RECT b{}, c{};
++        GetWindowRect(bar, &b), GetClientRect(g_list, &c);
++        return GetSystemMetrics(SM_CXSCREEN) == w && b.right - b.left == w && c.right == w;
++    };
++    if (!wait(20, sized)) return false;
++    SendMessageW(bar, WM_NULL, 0, 0);
++    RECT dot{0, 0, 1, 1};
++    InvalidateRect(g_list, &dot, FALSE);
++    return wait(20, [] { return !GetUpdateRect(g_list, nullptr, FALSE); });
++}
++
+ int main() {
++    SetProcessDPIAware();
+     wchar_t *path = nullptr;
+     wait(30, find_list);
+     SHGetKnownFolderPath(FOLDERID_Desktop, KF_FLAG_CREATE, nullptr, &path);
+@@ -158,12 +175,13 @@ int main() {
+     end_desktop();
+     folder(0, true);
+     start_desktop();
+-    auto in_place = [&] {
++    auto at_places = [&](const POINT (&want)[5]) {
+         if (!ours(index, now)) return false;
+         for (int i = 1; i < 5; ++i)
+-            if (abs(now[i].x - moved[i].x) > 2 || abs(now[i].y - moved[i].y) > 2) return false;
++            if (abs(now[i].x - want[i].x) > 2 || abs(now[i].y - want[i].y) > 2) return false;
+         return true;
+     };
++    auto in_place = [&] { return at_places(moved); };
+     printf("after the desktop started again: in their places %s\n", yes(wait(20, in_place)));
+     const bool there = wait(10, [&] { return ours(index, now, 0); });
+     Sleep(2000);
+@@ -182,6 +200,25 @@ int main() {
+     PostMessageW(GetParent(g_list), WM_COMMAND, 0x7103, 0);  // Refresh
+     Sleep(4000);
+     printf("after another start and Refresh: in their places %s\n", yes(in_place()));
++
++    POINT wide[5], upright[5];
++    ours(index, wide);
++    turn(800, 1280);
++    wait(10, [] {
++        DWORD size = 0;
++        return !RegGetValueW(HKEY_CURRENT_USER, L"Software\\PocketNT\\Icons\\800x1280", L"pnt1", RRF_RT_REG_BINARY, nullptr, nullptr, &size);
++    });
++    ours(index, now);
++    drag(now[1]);
++    ours(index, upright);
++    Sleep(1500);
++    const bool back_wide = turn(1280, 800) && at_places(wide);
++    wait(10, [&] { return at_places(wide); });
++    Sleep(1500);
++    const bool back_upright = turn(800, 1280) && at_places(upright);
++    printf("after turning the screen: in their places %s, and back %s\n",
++           yes(abs(upright[1].x - wide[1].x) > 50 && back_wide), yes(back_upright));
++
+     for (int i = 0; i < 5; ++i) folder(i, false);
+     RegDeleteTreeW(HKEY_CURRENT_USER, L"Software\\PocketNT\\Icons");
+     return 0;
